@@ -1564,9 +1564,25 @@
   }
 }
 
+#let _miniaturize(width, height, new-height, outer-style: (), content) = {
+  let factor = new-height / height * 100%
+  let new-width = width * factor
+  box(
+    stroke: black,
+    width: new-width, height: new-height,
+    ..outer-style,
+    scale(
+      x: factor, y: factor,
+      reflow: true,
+      box(
+        width: width, height: height,
+        align(left + top, content))))
+}
+
 #let _get-header-footer(self) = {
   let header = utils.call-or-display(self, self.page.at("header", default: none))
   let footer = utils.call-or-display(self, self.page.at("footer", default: none))
+  let transform = x => x
   // negative padding
   if self.at("zero-margin-header", default: true) {
     let negative-pad = _get-negative-pad(self)
@@ -1581,7 +1597,99 @@
     footer = bottom-pad(footer)
   }
   // speaker note
-  if self.show-notes-on-second-screen in (bottom, right) {
+  if self.show-notes {
+    let page-width = if self.page.paper == "presentation-16-9" {
+      self.page.at("width", default: 841.89pt)
+    } else {
+      self.page.at("width", default: 793.7pt)
+    }
+    let page-height = if self.page.paper == "presentation-16-9" {
+      self.page.at("height", default: 473.56pt)
+    } else {
+      self.page.at("height", default: 595.28pt)
+    }
+    let show-notes = (self.methods.show-notes)(self: self, width: page-width, height: page-height, cutout: true)
+
+    let margin-left = if type(self.page.margin) != dictionary {
+      self.page.margin
+    } else if "left" in self.page.margin {
+      self.page.margin.left
+    } else if "x" in self.page.margin {
+      self.page.margin.x
+    } else {
+      0pt
+    }
+
+    let margin-right = if type(self.page.margin) != dictionary {
+      self.page.margin
+    } else if "right" in self.page.margin {
+      self.page.margin.right
+    } else if "x" in self.page.margin {
+      self.page.margin.x
+    } else {
+      0pt
+    }
+
+    let margin-top = if type(self.page.margin) != dictionary {
+      self.page.margin
+    } else if "top" in self.page.margin {
+      self.page.margin.top
+    } else if "y" in self.page.margin {
+      self.page.margin.y
+    } else {
+      0pt
+    }
+
+    let margin-bottom = if type(self.page.margin) != dictionary {
+      self.page.margin
+    } else if "bottom" in self.page.margin {
+      self.page.margin.bottom
+    } else if "y" in self.page.margin {
+      self.page.margin.y
+    } else {
+      0pt
+    }
+
+    let cover(body, ..args) = {
+//       box(width: 100%, height: 100%, box(width: 100%, height: 100%, stroke: black, body), ..args)
+      box(width: 100%, height: 100%, body, ..args)
+    }
+
+    let inset = (left: margin-left, right: margin-right)
+    let header-inset = (bottom: page-height - margin-top, ..inset)
+    let footer-inset = (top: page-height - margin-bottom, ..inset)
+    let content-inset = (top: margin-top, bottom: margin-bottom, ..inset)
+
+    header = {
+      place(
+        left + bottom,
+        dx: -margin-left, dy: margin-top,
+        show-notes.background)
+      place(
+        right + top,
+        dx: margin-right,
+        _miniaturize(
+          page-width, page-height, show-notes.cutout-height, outer-style: (fill: white), cover(inset: header-inset, align(horizon, header))))
+    }
+
+    footer = {
+      place(
+        right + bottom,
+        dx: margin-right, dy: - page-height + show-notes.cutout-height,
+        _miniaturize(
+          page-width, page-height, show-notes.cutout-height, cover(inset: footer-inset, align(horizon, footer))))
+      place(
+        left + bottom,
+        dx: -margin-left,
+        show-notes.foreground)
+    }
+
+    transform = body => place(
+      right + top,
+      dx: margin-right, dy: -margin-top,
+      _miniaturize(
+        page-width, page-height, show-notes.cutout-height, cover(inset: content-inset, body)))
+  } else if self.show-notes-on-second-screen in (bottom, right) {
     assert(
       self.page.paper == "presentation-16-9" or self.page.paper == "presentation-4-3",
       message: "The paper of page should be presentation-16-9 or presentation-4-3",
@@ -1620,7 +1728,7 @@
       )
     }
   }
-  (header, footer)
+  (header, footer, transform)
 }
 
 #let _rewind-states(states, location) = {
@@ -1631,6 +1739,18 @@
       s.update(s.at(selector(location)))
     }
   }
+}
+
+#let _page-into-setup(..args) = {
+  let named = args.named()
+  let fill = named.at("fill", default: white)
+
+  return (
+    setup: body => {
+      body
+    },
+    remaining-args: args,
+  )
 }
 
 /// Touying slide function, the core function of touying. It usually is used to create a slide with animation effects and works with `touying-slide-wrapper` function.
@@ -1789,7 +1909,6 @@
     utils.call-or-display(self, self.at("default-page-preamble", default: none))
   }
 
-
   self.subslide = 1
   // for single page slide, get the repetitions
   if repeat == auto {
@@ -1804,8 +1923,19 @@
   assert(type(repeat) == int, message: "The repeat should be an integer")
   self.repeat = repeat
   // page header and footer
-  let (header, footer) = _get-header-footer(self)
+  let (header, footer, body-transform) = _get-header-footer(self)
   let page-extra-args = _get-page-extra-args(self)
+
+  let do-page(header, footer, conts, body-transform) = {
+    if self.show-notes {
+      let (setup, remaining-args) = _page-into-setup(..(self.page + page-extra-args + (header: header, footer: footer)))
+      set page(..remaining-args)
+      body-transform(setup(setting-fn(subslide-preamble(self) + composer-with-side-by-side(..conts))))
+    } else {
+      set page(..(self.page + page-extra-args + (header: header, footer: footer)))
+      setting-fn(subslide-preamble(self) + composer-with-side-by-side(..conts))
+    }
+  }
 
   if self.handout {
     self.subslide = repeat
@@ -1816,14 +1946,13 @@
       ..bodies,
     )
     header = page-preamble(self) + header
-    set page(..(self.page + page-extra-args + (header: header, footer: footer)))
-    setting-fn(subslide-preamble(self) + composer-with-side-by-side(..conts))
+    do-page(header, footer, conts, body-transform)
   } else {
     // render all the subslides
     let result = ()
     for i in range(1, repeat + 1) {
       self.subslide = i
-      let (header, footer) = _get-header-footer(self)
+      let (header, footer, body-transform) = _get-header-footer(self)
       let delayed-args = if i == repeat {
         (show-delayed-wrapper: true)
       }
@@ -1831,8 +1960,7 @@
       let new-header = page-preamble(self) + header
       // update the counter in the first subslide only
       result.push({
-        set page(..(self.page + page-extra-args + (header: new-header, footer: footer)))
-        setting-fn(subslide-preamble(self) + composer-with-side-by-side(..conts))
+        do-page(new-header, footer, conts, body-transform)
       })
     }
     // return the result

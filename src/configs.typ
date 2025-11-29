@@ -134,6 +134,8 @@
 ///
 /// - reset-page-counter-to-slide-counter (boolean): Whether to reset the page counter to the slide counter. Default is `true`.
 ///
+/// - show-notes (boolean): Whether to show the speaker notes as the main viewport. Default is `false`.
+///
 /// - show-notes-on-second-screen (none, alignment): Whether to show the speaker notes on the second screen. Default is `none`.
 ///
 ///   Currently, the alignment can be `none`, `bottom`, and `right`.
@@ -223,6 +225,7 @@
   default-subslide-preamble: _default,
   page-preamble: _default,
   default-page-preamble: _default,
+  show-notes: _default,
   show-notes-on-second-screen: _default,
   horizontal-line-to-pagebreak: _default,
   reset-footnote-number-per-slide: _default,
@@ -271,6 +274,7 @@
     default-subslide-preamble: default-subslide-preamble,
     page-preamble: page-preamble,
     default-page-preamble: default-page-preamble,
+    show-notes: show-notes,
     show-notes-on-second-screen: show-notes-on-second-screen,
     horizontal-line-to-pagebreak: horizontal-line-to-pagebreak,
     reset-footnote-number-per-slide: reset-footnote-number-per-slide,
@@ -290,31 +294,47 @@
 
 #let _default-cover = utils.method-wrapper(hide)
 
-#let _default-show-notes(self: none, width: 0pt, height: 0pt) = block(
-  fill: rgb("#E6E6E6"),
-  width: width,
-  height: height,
-  {
-    set align(left + top)
-    set text(size: 24pt, fill: black, weight: "regular")
-    block(
-      width: 100%,
-      height: 88pt,
-      inset: (left: 32pt, top: 16pt),
-      outset: 0pt,
-      fill: rgb("#CCCCCC"),
-      {
-        utils.display-current-heading(level: 1, depth: self.slide-level)
-        linebreak()
-        [ --- ]
-        utils.display-current-heading(level: 2, depth: self.slide-level)
-      },
-    )
+#let _default-show-notes(self: none, width: 0pt, height: 0pt, cutout: false) = {
+  let header-fill = rgb("#CCCCCC")
+  let header-height = 88pt
+  let header-content = {
+    utils.display-current-heading(level: 1, depth: self.slide-level)
+    linebreak()
+    [ --- ]
+    utils.display-current-heading(level: 2, depth: self.slide-level)
+  }
+  let body-fill = rgb("#E6E6E6")
+  let body-content = {
     pad(x: 48pt, utils.current-slide-note)
     // clear the slide note
     utils.slide-note-state.update(none)
-  },
-)
+  }
+
+  let template(header-fill, header-content, body-fill, body-content) = block(
+    fill: body-fill,
+    width: width,
+    height: height,
+    {
+      set align(left + top)
+      set text(size: 24pt, fill: black, weight: "regular")
+      block(
+        width: 100%,
+        height: header-height,
+        inset: (left: 32pt, top: 16pt),
+        outset: 0pt,
+        fill: header-fill,
+        header-content,
+      )
+      body-content
+    },
+  )
+
+  return (
+    background: template(header-fill, none, body-fill, none),
+    foreground: template(none, header-content, none, body-content),
+    cutout-height: header-height,
+  )
+}
 
 #let _default-alert = utils.method-wrapper(text.with(weight: "bold"))
 
@@ -629,6 +649,7 @@
     reset-page-counter-to-slide-counter: true,
     // some black magics for better slides writing,
     // maybe will be deprecated in the future
+    show-notes: false,
     show-notes-on-second-screen: none,
     horizontal-line-to-pagebreak: true,
     reset-footnote-number-per-slide: true,
